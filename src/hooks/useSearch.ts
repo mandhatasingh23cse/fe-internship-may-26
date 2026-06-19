@@ -1,8 +1,23 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import type { Item } from '../types'
+import { searchItems } from '../services/mockApi'
+import { useDebounce } from './useDebounce'
 
-// Uncomment this import when you are ready to wire up the search logic:
-// import { searchItems } from '../services/mockApi'
+function readQueryFromUrl(): string {
+  return new URLSearchParams(window.location.search).get('q') ?? ''
+}
+
+function writeQueryToUrl(query: string): void {
+  const params = new URLSearchParams(window.location.search)
+  if (query) {
+    params.set('q', query)
+  } else {
+    params.delete('q')
+  }
+  const search = params.toString()
+  const nextUrl = `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`
+  window.history.replaceState(null, '', nextUrl)
+}
 
 export interface UseSearchReturn {
   query: string
@@ -13,37 +28,46 @@ export interface UseSearchReturn {
 }
 
 export function useSearch(): UseSearchReturn {
-  const [query, setQuery] = useState('')
+  const [query, setQueryState] = useState(readQueryFromUrl)
   const [results, setResults] = useState<Item[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const requestIdRef = useRef(0)
+  const debouncedQuery = useDebounce(query, 300)
 
-  // ── TODO: Implement debounced async search ──────────────────────────────
-  //
-  // 1. DEBOUNCE (300 ms)
-  //    Wait 300 ms after the user stops typing before running the search.
-  //    Cancel any pending timer when a new keystroke arrives.
-  //    Return a cleanup function from useEffect to cancel on unmount.
-  //
-  // 2. ASYNC SEARCH
-  //    Call searchItems(query) after the debounce delay fires.
-  //    - Set isLoading = true before the call.
-  //    - On success: update results, set isLoading = false.
-  //    - On error:   store message in error, set isLoading = false.
-  //    - Empty query: return all items (or clear results -- your choice).
-  //
-  // 3. STALE-RESPONSE PREVENTION
-  //    Rapid typing causes overlapping in-flight requests.
-  //    An older response MUST NOT replace a newer one.
-  //    Example: user types "re" then quickly "react" -- if the "re" response
-  //    arrives after "react", it must be discarded.
-  //    Hint: a cancellation flag or an incrementing request-ID ref both work.
-  //
-  // 4. UNMOUNT CLEANUP
-  //    No pending timers or state updates should run after the hook unmounts.
-  //
-  // You will need useEffect and useRef from React.
-  // ───────────────────────────────────────────────────────────────────────
+  const setQuery = useCallback((nextQuery: string) => {
+    setQueryState(nextQuery)
+    writeQueryToUrl(nextQuery)
+  }, [])
+
+  useEffect(() => {
+    const onPopState = () => setQueryState(readQueryFromUrl())
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    const requestId = ++requestIdRef.current
+    setIsLoading(true)
+    setError(null)
+
+    searchItems(debouncedQuery)
+      .then(nextResults => {
+        if (requestId !== requestIdRef.current) return
+        setIsLoading(false)
+        setResults(nextResults)
+      })
+      .catch(err => {
+        if (requestId !== requestIdRef.current) return
+        setIsLoading(false)
+        setError(err instanceof Error ? err.message : 'Search failed')
+        setResults([])
+      })
+
+    return () => {
+      requestIdRef.current++
+    }
+  }, [debouncedQuery])
 
   return { query, setQuery, results, isLoading, error }
 }

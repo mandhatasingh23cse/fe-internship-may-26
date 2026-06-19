@@ -12,15 +12,24 @@ export function SearchInput({ value, onChange, placeholder = 'Search...' }: Sear
   useEffect(() => {
     inputRef.current?.focus()
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === '/' && document.activeElement !== inputRef.current) {
+      if (
+        (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key === 'k')) &&
+        document.activeElement !== inputRef.current
+      ) {
         e.preventDefault()
         inputRef.current?.focus()
       }
-      if (e.key === 'Escape') inputRef.current?.blur()
+      if (e.key === 'Escape' && document.activeElement === inputRef.current) {
+        if (value) {
+          onChange('')
+        } else {
+          inputRef.current?.blur()
+        }
+      }
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [])
+  }, [value, onChange])
 
   return (
     <div className="relative">
